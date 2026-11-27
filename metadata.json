@@ -1,0 +1,6 @@
+{
+  "name": "Anomah Multi Drive",
+  "description": "Unified multi-account Google Drive video & audio hub and media player. Build by Mahi Muhtasim.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
