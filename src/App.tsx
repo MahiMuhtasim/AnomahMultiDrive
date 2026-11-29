@@ -138,6 +138,10 @@ export default function App() {
       const shouldBeDark =
         settings.theme === 'dark' || (settings.theme === 'system' && mediaQuery.matches);
       root.classList.toggle('dark', shouldBeDark);
+      const themeMeta = document.getElementById('theme-color-meta');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', shouldBeDark ? '#111315' : '#FAFAFA');
+      }
     };
 
     applyTheme();
@@ -697,7 +701,8 @@ export default function App() {
         isSyncing={isSyncing}
       />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 pt-6 pb-28 md:pb-14">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-safe">
+        <div className="px-4 sm:px-6 pt-6 pb-main-safe">
         {authError && (
           <div
             role="alert"
@@ -1244,9 +1249,10 @@ export default function App() {
             onSignOutAll={handleSignOutAll}
           />
         )}
+        </div>
       </main>
 
-      <footer className="border-t border-zinc-200/70 dark:border-zinc-800/70 py-5 pb-24 md:pb-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
+      <footer className="border-t border-zinc-200/70 dark:border-zinc-800/70 px-safe py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] md:pb-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
         Anomah Multi Drive · Build by Mahi Muhtasim
       </footer>
 

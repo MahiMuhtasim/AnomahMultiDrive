@@ -200,11 +200,12 @@ export const AudioMiniPlayer: React.FC<AudioMiniPlayerProps> = ({
       {/* Expanded Audio Sheet */}
       {expanded && (
         <div
-          className="fixed inset-0 z-50 flex flex-col justify-between bg-[#FAFAFA] dark:bg-[#111315] p-6"
+          className="fixed inset-0 z-50 flex flex-col justify-between bg-[#FAFAFA] dark:bg-[#111315] pt-safe pb-safe px-safe"
           role="dialog"
           aria-modal="true"
           aria-label="Audio Player"
         >
+          <div className="flex flex-1 flex-col justify-between p-6">
           <div className="mx-auto flex w-full max-w-md items-center justify-between">
             <button
               type="button"
@@ -348,12 +349,13 @@ export const AudioMiniPlayer: React.FC<AudioMiniPlayerProps> = ({
               </>
             )}
           </div>
+          </div>
         </div>
       )}
 
       {/* Compact Floating Mini-Player */}
       {!expanded && (
-        <div className="fixed bottom-[70px] md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:w-96 z-40 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#191C20]/95 backdrop-blur-md shadow-lg p-2.5">
+        <div className="fixed bottom-mini-safe left-3 right-3 md:left-auto md:right-5 md:w-96 z-40 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#191C20]/95 backdrop-blur-md shadow-lg p-2.5">
           <div className="flex items-center gap-3">
             <button
               type="button"

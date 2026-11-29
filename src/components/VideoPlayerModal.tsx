@@ -196,7 +196,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white"
+      className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white pt-safe pb-safe px-safe"
       role="dialog"
       aria-modal="true"
       aria-label={`Playing ${file.name}`}

@@ -43,6 +43,47 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Configure Android notch safe-area insets
+        run: |
+          cat << 'EOF' > android/app/src/main/java/com/mahimuhtasim/anomahmultidrive/MainActivity.java
+          package com.mahimuhtasim.anomahmultidrive;
+
+          import android.content.res.Configuration;
+          import android.os.Bundle;
+          import android.view.View;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            protected void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              View root = findViewById(android.R.id.content);
+              if (root != null) {
+                int nightModeFlags = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                boolean isDark = nightModeFlags == Configuration.UI_MODE_NIGHT_YES;
+                root.setBackgroundColor(isDark ? 0xFF111315 : 0xFFFAFAFA);
+                WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), root);
+                if (controller != null) {
+                  controller.setAppearanceLightStatusBars(!isDark);
+                  controller.setAppearanceLightNavigationBars(!isDark);
+                }
+                ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+                  Insets insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                  );
+                  v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                  return WindowInsetsCompat.CONSUMED;
+                });
+              }
+            }
+          }
+          EOF
+
       - name: Build Debug APK
         working-directory: android
         run: |

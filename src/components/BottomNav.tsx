@@ -18,7 +18,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelectTab }) 
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#14171A]/95 backdrop-blur-md pb-safe"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#14171A]/95 backdrop-blur-md pb-safe px-safe"
     >
       <div className="grid grid-cols-4 h-16 items-center">
         {ITEMS.map(({ id, label, Icon }) => {

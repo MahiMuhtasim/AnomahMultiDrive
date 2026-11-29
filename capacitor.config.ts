@@ -4,6 +4,7 @@ const config = {
   webDir: 'dist',
   server: {
     androidScheme: 'https',
+    hostname: 'mahimuhtasim.github.io',
   },
 } as const;
 

@@ -46,12 +46,12 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4 px-safe"
       role="dialog"
       aria-modal="true"
       aria-labelledby="categories-modal-title"
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#191C20] p-6 shadow-xl">
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#191C20] p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pb-6 shadow-xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2

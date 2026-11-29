@@ -81,6 +81,25 @@ export interface GoogleLinkResult {
   email: string;
 }
 
+function formatFirebaseAuthError(err: unknown, fallback: string): Error {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = String((err as { code?: unknown }).code || '');
+    if (code === 'auth/unauthorized-domain') {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+      return new Error(
+        `Domain "${host}" is not authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`
+      );
+    }
+    if (code === 'auth/popup-blocked') {
+      return new Error('Sign-in popup was blocked. Allow popups or open the app in Chrome.');
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      return new Error('Sign-in was cancelled before completion.');
+    }
+  }
+  return err instanceof Error ? err : new Error(fallback);
+}
+
 export async function signInWithGooglePrimary(): Promise<GoogleLinkResult> {
   isSigningIn = true;
   try {
@@ -102,6 +121,8 @@ export async function signInWithGooglePrimary(): Promise<GoogleLinkResult> {
       accessToken: credential.accessToken,
       email,
     };
+  } catch (err) {
+    throw formatFirebaseAuthError(err, 'Google Sign-In failed.');
   } finally {
     isSigningIn = false;
   }
@@ -130,6 +151,8 @@ export async function linkGoogleDriveAccount(loginHint?: string): Promise<Google
       accessToken: credential.accessToken,
       email,
     };
+  } catch (err) {
+    throw formatFirebaseAuthError(err, 'Could not link Google Drive account.');
   } finally {
     isSigningIn = false;
   }
