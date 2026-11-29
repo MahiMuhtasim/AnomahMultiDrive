@@ -37,11 +37,14 @@ jobs:
 
       - name: Initialize Capacitor Android project
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/browser @capacitor/app
+          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/browser @capacitor/app
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
+          cat android/app/src/main/assets/capacitor.plugins.json
+          grep -q "Browser" android/app/src/main/assets/capacitor.plugins.json
+          grep -q "App" android/app/src/main/assets/capacitor.plugins.json
 
       - name: Configure Android deep link callback and notch safe-area insets
         run: |

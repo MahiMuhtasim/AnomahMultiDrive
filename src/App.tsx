@@ -383,7 +383,12 @@ export default function App() {
     setAuthError(null);
     if (isCapacitorNative()) {
       const opened = await openInAppAuthBrowser('primary');
-      if (opened) return;
+      if (!opened) {
+        setAuthError(
+          'In-app browser plugin is missing in this APK build. Please rebuild and install the latest APK.'
+        );
+      }
+      return;
     }
     if (
       forceMethod === 'redirect' ||
@@ -409,7 +414,12 @@ export default function App() {
     const mode = accounts.length === 0 ? 'primary' : 'link';
     if (isCapacitorNative()) {
       const opened = await openInAppAuthBrowser(mode);
-      if (opened) return;
+      if (!opened) {
+        setAuthError(
+          'In-app browser plugin is missing in this APK build. Please rebuild and install the latest APK.'
+        );
+      }
+      return;
     }
     if (
       forceMethod === 'redirect' ||
@@ -434,7 +444,12 @@ export default function App() {
     setAuthError(null);
     if (isCapacitorNative()) {
       const opened = await openInAppAuthBrowser('link', email);
-      if (opened) return;
+      if (!opened) {
+        setAuthError(
+          'In-app browser plugin is missing in this APK build. Please rebuild and install the latest APK.'
+        );
+      }
+      return;
     }
     if (shouldPreferRedirectAuth()) {
       startGoogleOAuthRedirect({ mode: 'link', loginHint: email });
