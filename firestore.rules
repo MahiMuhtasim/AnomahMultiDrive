@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidColor(color) {
+      return color in ['blue', 'emerald', 'amber', 'violet', 'rose', 'slate'];
+    }
+
+    // Entity Validators
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'theme',
+          'defaultView',
+          'defaultPlaybackRate',
+          'autoPlayNext',
+          'rememberProgress',
+          'showStorageMeters',
+          'favoriteIds',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'theme',
+          'defaultView',
+          'defaultPlaybackRate',
+          'autoPlayNext',
+          'rememberProgress',
+          'showStorageMeters',
+          'favoriteIds',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId.size() <= 128 &&
+        data.theme is string &&
+        data.theme in ['light', 'dark', 'system'] &&
+        data.theme.size() <= 16 &&
+        data.defaultView is string &&
+        data.defaultView in ['grid', 'list'] &&
+        data.defaultView.size() <= 16 &&
+        data.defaultPlaybackRate is number &&
+        data.defaultPlaybackRate >= 0.5 &&
+        data.defaultPlaybackRate <= 3.0 &&
+        data.autoPlayNext is bool &&
+        data.rememberProgress is bool &&
+        data.showStorageMeters is bool &&
+        data.favoriteIds is list &&
+        data.favoriteIds.size() <= 200 &&
+        (data.favoriteIds.size() == 0 || (data.favoriteIds[0] is string && data.favoriteIds[0].size() <= 128)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserCategory(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'color', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'color', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId.size() <= 128 &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 64 &&
+        data.color is string &&
+        isValidColor(data.color) &&
+        data.color.size() <= 16 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLinkedDriveMeta(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'displayName', 'label', 'color', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'email', 'displayName', 'label', 'color', 'updatedAt']) &&
+        data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId.size() <= 128 &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 160 &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 120 &&
+        data.label is string &&
+        data.label.size() >= 1 &&
+        data.label.size() <= 64 &&
+        data.color is string &&
+        isValidColor(data.color) &&
+        data.color.size() <= 16 &&
+        data.updatedAt is timestamp;
+    }
+
+    // User Preferences Collection
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(prefId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(prefId) &&
+        isValidUserPreferences(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(prefId) &&
+        isValidUserPreferences(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'theme',
+          'defaultView',
+          'defaultPlaybackRate',
+          'autoPlayNext',
+          'rememberProgress',
+          'showStorageMeters',
+          'favoriteIds',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(prefId);
+    }
+
+    // User Custom Categories Collection
+    match /users/{userId}/categories/{categoryId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(categoryId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(categoryId) &&
+        isValidUserCategory(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(categoryId) &&
+        isValidUserCategory(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(categoryId);
+    }
+
+    // User Linked Google Drive Metadata (strictly non-secret labels/colors)
+    match /users/{userId}/driveAccounts/{accountKey} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(accountKey);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(accountKey) &&
+        isValidLinkedDriveMeta(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(accountKey) &&
+        isValidLinkedDriveMeta(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().email == existing().email &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'label', 'color', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(accountKey);
+    }
+  }
+}

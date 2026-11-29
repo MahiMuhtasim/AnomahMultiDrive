@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   ArrowRight,
   Film,
@@ -23,6 +24,7 @@ import type {
   ViewMode,
 } from './types/media';
 import {
+  auth,
   getInMemoryAccountToken,
   initAuth,
   linkGoogleDriveAccount,
@@ -35,8 +37,19 @@ import {
   fetchDriveMediaAndFolders,
 } from './services/driveApi';
 import {
+  deleteLinkedDriveFromCloud,
+  deleteUserCategoryFromCloud,
+  saveLinkedDriveToCloud,
+  saveUserCategoryToCloud,
+  saveUserPreferencesToCloud,
+  subscribeLinkedDrives,
+  subscribeUserCategories,
+  subscribeUserPreferences,
+} from './services/firestoreSync';
+import {
   clearAllSessionDeviceData,
   clearLocalLibraryCache,
+  DEFAULT_CATEGORIES,
   loadCategories,
   loadFavorites,
   loadFileCategoryMap,
@@ -85,9 +98,18 @@ export default function App() {
   );
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
 
-  const [isFirebaseUserActive, setIsFirebaseUserActive] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const isFirebaseUserActive = Boolean(firebaseUser);
   const [isSyncing, setIsSyncing] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const favoritesRef = useRef(favorites);
+  favoritesRef.current = favorites;
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+  const seededUidRef = useRef<string | null>(null);
 
   // Library filtering & search
   const [searchQuery, setSearchQuery] = useState('');
@@ -126,14 +148,106 @@ export default function App() {
   // Listen to Firebase auth state
   useEffect(() => {
     return initAuth(
-      () => {
-        setIsFirebaseUserActive(true);
+      (user) => {
+        setFirebaseUser(user);
       },
       () => {
-        setIsFirebaseUserActive(false);
+        setFirebaseUser(null);
+        seededUidRef.current = null;
       }
     );
   }, []);
+
+  // Subscribe to Firestore user collections once authenticated & email-verified
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    const uid = firebaseUser.uid;
+
+    const handleSyncError = (err: unknown) => {
+      const msg = err instanceof Error ? err.message : 'Cloud sync permission error.';
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        setAuthError(parsed.error || msg);
+      } catch {
+        setAuthError(msg);
+      }
+    };
+
+    const unsubPrefs = subscribeUserPreferences(
+      uid,
+      (cloudPrefs, fromCache) => {
+        if (!cloudPrefs) {
+          if (!fromCache && seededUidRef.current !== uid) {
+            seededUidRef.current = uid;
+            void saveUserPreferencesToCloud(
+              uid,
+              settingsRef.current,
+              favoritesRef.current
+            ).catch(handleSyncError);
+          }
+          return;
+        }
+        setSettings(cloudPrefs.settings);
+        saveSettings(cloudPrefs.settings);
+        setViewMode(cloudPrefs.settings.defaultView);
+        setFavorites(cloudPrefs.favoriteIds);
+        saveFavorites(cloudPrefs.favoriteIds);
+      },
+      handleSyncError
+    );
+
+    let seededCats = false;
+    const unsubCats = subscribeUserCategories(
+      uid,
+      (cloudCats, fromCache) => {
+        if (cloudCats.length === 0) {
+          if (!fromCache && !seededCats) {
+            seededCats = true;
+            const initialCats =
+              categoriesRef.current.length > 0 ? categoriesRef.current : DEFAULT_CATEGORIES;
+            for (const cat of initialCats) {
+              void saveUserCategoryToCloud(uid, cat).catch(handleSyncError);
+            }
+          }
+          return;
+        }
+        seededCats = true;
+        setCategories(cloudCats);
+        saveCategories(cloudCats);
+      },
+      handleSyncError
+    );
+
+    const unsubDrives = subscribeLinkedDrives(
+      uid,
+      (cloudDrives) => {
+        if (cloudDrives.length === 0) return;
+        setAccounts((prev) => {
+          const merged = new Map<string, DriveAccount>();
+          for (const local of prev) {
+            merged.set(local.id, local);
+          }
+          for (const cloud of cloudDrives) {
+            const existing = merged.get(cloud.id);
+            merged.set(cloud.id, {
+              ...(existing || {}),
+              ...cloud,
+            });
+          }
+          const next = Array.from(merged.values());
+          saveAccounts(next);
+          return next;
+        });
+      },
+      handleSyncError
+    );
+
+    return () => {
+      unsubPrefs();
+      unsubCats();
+      unsubDrives();
+    };
+  }, [firebaseUser]);
 
   const syncSingleDrive = useCallback(
     async (accountId: string, accessToken: string, currentAccounts?: DriveAccount[]) => {
@@ -158,6 +272,13 @@ export default function App() {
         return next;
       });
 
+      const currentUser = auth.currentUser;
+      if (currentUser?.uid && currentUser.emailVerified) {
+        void saveLinkedDriveToCloud(currentUser.uid, profile).catch((err) => {
+          console.error('Could not sync drive metadata:', err);
+        });
+      }
+
       setMediaFiles((prev) => [
         ...prev.filter((f) => f.accountId !== profile.id),
         ...files,
@@ -175,8 +296,8 @@ export default function App() {
     setIsSyncing(true);
     try {
       const res = await signInWithGooglePrimary();
+      setFirebaseUser(res.user);
       await syncSingleDrive(res.email, res.accessToken);
-      setIsFirebaseUserActive(true);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
     } finally {
@@ -189,8 +310,8 @@ export default function App() {
     setIsSyncing(true);
     try {
       const res = await linkGoogleDriveAccount();
+      setFirebaseUser(res.user);
       await syncSingleDrive(res.email, res.accessToken);
-      setIsFirebaseUserActive(true);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Could not link Google Drive.');
     } finally {
@@ -255,6 +376,12 @@ export default function App() {
     setAccounts((prev) => {
       const next = prev.map((a) => (a.id === email ? { ...a, ...patch } : a));
       saveAccounts(next);
+      const updated = next.find((a) => a.id === email);
+      if (updated && firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveLinkedDriveToCloud(firebaseUser.uid, updated).catch((err) => {
+          console.error('Could not update drive label:', err);
+        });
+      }
       return next;
     });
   };
@@ -266,6 +393,11 @@ export default function App() {
       saveAccounts(next);
       return next;
     });
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void deleteLinkedDriveFromCloud(firebaseUser.uid, email).catch((err) => {
+        console.error('Could not remove drive from cloud:', err);
+      });
+    }
     setMediaFiles((prev) => prev.filter((f) => f.accountId !== email));
     setFolders((prev) => prev.filter((fld) => fld.accountId !== email));
     if (accountFilter === email) setAccountFilter('all');
@@ -275,7 +407,8 @@ export default function App() {
     await signOutAll();
     clearAllSessionDeviceData();
     setAccounts([]);
-    setIsFirebaseUserActive(false);
+    setFirebaseUser(null);
+    seededUidRef.current = null;
     setMediaFiles([]);
     setFolders([]);
     setFileCategoryMap({});
@@ -324,6 +457,11 @@ export default function App() {
       saveCategories(next);
       return next;
     });
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void saveUserCategoryToCloud(firebaseUser.uid, newCat).catch((err) => {
+        console.error('Could not save category to cloud:', err);
+      });
+    }
   };
 
   const handleDeleteCategory = (categoryId: string) => {
@@ -332,6 +470,11 @@ export default function App() {
       saveCategories(next);
       return next;
     });
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void deleteUserCategoryFromCloud(firebaseUser.uid, categoryId).catch((err) => {
+        console.error('Could not delete category from cloud:', err);
+      });
+    }
     if (categoryFilter === categoryId) setCategoryFilter('all');
   };
 
@@ -365,6 +508,13 @@ export default function App() {
       const exists = prev.includes(fileId);
       const next = exists ? prev.filter((id) => id !== fileId) : [...prev, fileId];
       saveFavorites(next);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserPreferencesToCloud(firebaseUser.uid, settingsRef.current, next).catch(
+          (err) => {
+            console.error('Could not save favorites to cloud:', err);
+          }
+        );
+      }
       return next;
     });
   };
@@ -394,6 +544,13 @@ export default function App() {
       const next = { ...prev, ...patch };
       saveSettings(next);
       if (patch.defaultView) setViewMode(patch.defaultView);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserPreferencesToCloud(firebaseUser.uid, next, favoritesRef.current).catch(
+          (err) => {
+            console.error('Could not save settings to cloud:', err);
+          }
+        );
+      }
       return next;
     });
   };
@@ -404,6 +561,11 @@ export default function App() {
     setFolderCategoryMap({});
     setFavorites([]);
     setProgressMap({});
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void saveUserPreferencesToCloud(firebaseUser.uid, settingsRef.current, []).catch((err) => {
+        console.error('Could not clear cloud favorites:', err);
+      });
+    }
   };
 
   // Discovered Drive folder names for quick category filtering

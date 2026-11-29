@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Per-user app settings, favorite media IDs, and file/folder category assignments.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark", "system"],
+          "maxLength": 16
+        },
+        "defaultView": {
+          "type": "string",
+          "enum": ["grid", "list"],
+          "maxLength": 16
+        },
+        "defaultPlaybackRate": {
+          "type": "number"
+        },
+        "autoPlayNext": {
+          "type": "boolean"
+        },
+        "rememberProgress": {
+          "type": "boolean"
+        },
+        "showStorageMeters": {
+          "type": "boolean"
+        },
+        "favoriteIds": {
+          "type": "array",
+          "description": "Up to 200 favorite Drive file IDs."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "theme",
+        "defaultView",
+        "defaultPlaybackRate",
+        "autoPlayNext",
+        "rememberProgress",
+        "showStorageMeters",
+        "favoriteIds",
+        "updatedAt"
+      ]
+    },
+    "UserCategory": {
+      "title": "UserCategory",
+      "description": "A user-defined media category for organizing Drive videos and audio.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "color": {
+          "type": "string",
+          "enum": ["blue", "emerald", "amber", "violet", "rose", "slate"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "color", "createdAt", "updatedAt"]
+    },
+    "LinkedDriveMeta": {
+      "title": "LinkedDriveMeta",
+      "description": "Non-secret profile label and color tag for a user's linked Google Drive account (no tokens stored).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "color": {
+          "type": "string",
+          "enum": ["blue", "emerald", "amber", "violet", "rose", "slate"],
+          "maxLength": 16
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "displayName", "label", "color", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": {
+        "$ref": "#/entities/UserPreferences"
+      },
+      "description": "Private user settings and favorite file IDs owned by {userId}."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": {
+        "$ref": "#/entities/UserCategory"
+      },
+      "description": "Custom media categories owned by {userId}."
+    },
+    "/users/{userId}/driveAccounts/{accountKey}": {
+      "schema": {
+        "$ref": "#/entities/LinkedDriveMeta"
+      },
+      "description": "Non-secret Google Drive account labels and colors owned by {userId}."
+    }
+  }
+}
