@@ -25,14 +25,21 @@ import type {
 } from './types/media';
 import {
   auth,
+  completeGoogleAccessTokenSignIn,
+  consumePendingOAuthRedirect,
   getInMemoryAccountToken,
   initAuth,
   isCapacitorNative,
+  isEmbeddedIframe,
   linkGoogleDriveAccount,
+  listenForApkAuthCallback,
   openInAppAuthBrowser,
   removeInMemoryAccountToken,
+  setInMemoryAccountToken,
+  shouldPreferRedirectAuth,
   signInWithGooglePrimary,
   signOutAll,
+  startGoogleOAuthRedirect,
 } from './services/googleAuth';
 import {
   fetchDriveAccountProfile,
@@ -104,6 +111,7 @@ export default function App() {
   const isFirebaseUserActive = Boolean(firebaseUser);
   const [isSyncing, setIsSyncing] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [apkReturnUrl, setApkReturnUrl] = useState<string | null>(null);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -258,12 +266,13 @@ export default function App() {
   const syncSingleDrive = useCallback(
     async (accountId: string, accessToken: string, currentAccounts?: DriveAccount[]) => {
       const list = currentAccounts || accounts;
-      const existing = list.find((a) => a.id === accountId);
+      const existing = accountId ? list.find((a) => a.id === accountId) : undefined;
       const profile = await fetchDriveAccountProfile(
         accessToken,
         existing,
         list.length
       );
+      setInMemoryAccountToken(profile.id, accessToken);
       const { files, folders: driveFolders } = await fetchDriveMediaAndFolders(
         profile.id,
         accessToken
@@ -297,11 +306,91 @@ export default function App() {
     [accounts]
   );
 
-  const handlePrimarySignIn = async () => {
+  const syncSingleDriveRef = useRef(syncSingleDrive);
+  syncSingleDriveRef.current = syncSingleDrive;
+
+  // Complete OAuth redirect callbacks (mobile browser / PWA) and APK deep-link callbacks
+  useEffect(() => {
+    let active = true;
+
+    const processRedirect = async () => {
+      setIsSyncing(true);
+      try {
+        const outcome = await consumePendingOAuthRedirect();
+        if (!active) return;
+
+        if (outcome.type === 'apk-handoff') {
+          setApkReturnUrl(outcome.returnUrl);
+          return;
+        }
+        if (outcome.type === 'error') {
+          setAuthError(outcome.message);
+          return;
+        }
+        if (outcome.type === 'authenticated') {
+          setFirebaseUser(outcome.result.user);
+          await syncSingleDriveRef.current(
+            outcome.result.email,
+            outcome.result.accessToken
+          );
+        }
+      } catch (err) {
+        if (active) {
+          setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+        }
+      } finally {
+        if (active) {
+          setIsSyncing(false);
+        }
+      }
+    };
+
+    void processRedirect();
+
+    const unsubApk = listenForApkAuthCallback(async ({ accessToken, mode, error }) => {
+      if (!active) return;
+      if (error) {
+        setAuthError(error);
+        return;
+      }
+      if (!accessToken) return;
+
+      setAuthError(null);
+      setIsSyncing(true);
+      try {
+        const res = await completeGoogleAccessTokenSignIn(accessToken, mode);
+        if (!active) return;
+        setFirebaseUser(res.user);
+        await syncSingleDriveRef.current(res.email, res.accessToken);
+      } catch (err) {
+        if (active) {
+          setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+        }
+      } finally {
+        if (active) {
+          setIsSyncing(false);
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubApk();
+    };
+  }, []);
+
+  const handlePrimarySignIn = async (forceMethod?: 'popup' | 'redirect') => {
     setAuthError(null);
     if (isCapacitorNative()) {
-      const opened = await openInAppAuthBrowser();
+      const opened = await openInAppAuthBrowser('primary');
       if (opened) return;
+    }
+    if (
+      forceMethod === 'redirect' ||
+      (forceMethod !== 'popup' && shouldPreferRedirectAuth())
+    ) {
+      startGoogleOAuthRedirect({ mode: 'primary' });
+      return;
     }
     setIsSyncing(true);
     try {
@@ -315,11 +404,19 @@ export default function App() {
     }
   };
 
-  const handleAddDrive = async () => {
+  const handleAddDrive = async (forceMethod?: 'popup' | 'redirect') => {
     setAuthError(null);
+    const mode = accounts.length === 0 ? 'primary' : 'link';
     if (isCapacitorNative()) {
-      const opened = await openInAppAuthBrowser();
+      const opened = await openInAppAuthBrowser(mode);
       if (opened) return;
+    }
+    if (
+      forceMethod === 'redirect' ||
+      (forceMethod !== 'popup' && shouldPreferRedirectAuth())
+    ) {
+      startGoogleOAuthRedirect({ mode });
+      return;
     }
     setIsSyncing(true);
     try {
@@ -335,6 +432,14 @@ export default function App() {
 
   const handleReconnectDrive = async (email: string) => {
     setAuthError(null);
+    if (isCapacitorNative()) {
+      const opened = await openInAppAuthBrowser('link', email);
+      if (opened) return;
+    }
+    if (shouldPreferRedirectAuth()) {
+      startGoogleOAuthRedirect({ mode: 'link', loginHint: email });
+      return;
+    }
     setIsSyncing(true);
     try {
       const res = await linkGoogleDriveAccount(email);
@@ -706,26 +811,69 @@ export default function App() {
       <TopBar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        onPrimaryAction={accounts.length === 0 ? handlePrimarySignIn : handleAddDrive}
+        onPrimaryAction={() =>
+          void (accounts.length === 0 ? handlePrimarySignIn() : handleAddDrive())
+        }
         isSignedIn={accounts.length > 0}
         isSyncing={isSyncing}
       />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-safe">
         <div className="px-4 sm:px-6 pt-6 pb-main-safe">
+        {apkReturnUrl && (
+          <div className="mb-6 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/30 p-6 text-center">
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              Sign-in complete — returning to Anomah Multi Drive
+            </h2>
+            <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-300">
+              If the app does not reopen automatically, tap the button below.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <a
+                href={apkReturnUrl}
+                className="inline-flex min-h-[44px] items-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                Open Anomah Multi Drive App
+              </a>
+              <button
+                type="button"
+                onClick={() => setApkReturnUrl(null)}
+                className="text-xs font-medium text-zinc-500 underline"
+              >
+                Stay in Browser
+              </button>
+            </div>
+          </div>
+        )}
+
         {authError && (
           <div
             role="alert"
-            className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-sm text-rose-800 dark:text-rose-200"
+            className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-sm text-rose-800 dark:text-rose-200"
           >
             <span>{authError}</span>
-            <button
-              type="button"
-              onClick={() => setAuthError(null)}
-              className="text-xs font-medium underline shrink-0"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {!isCapacitorNative() && !isEmbeddedIframe() && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void (accounts.length === 0
+                      ? handlePrimarySignIn('redirect')
+                      : handleAddDrive('redirect'))
+                  }
+                  className="text-xs font-semibold underline"
+                >
+                  Use redirect sign-in
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAuthError(null)}
+                className="text-xs font-medium underline"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 
@@ -743,12 +891,31 @@ export default function App() {
 
               <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                 <GoogleSignInButton
-                  onClick={handlePrimarySignIn}
+                  onClick={() => void handlePrimarySignIn()}
                   disabled={isSyncing}
                   label={isSyncing ? 'Connecting Google Drive...' : 'Sign in with Google'}
                 />
                 <PWAInstallButton variant="subtle" />
               </div>
+
+              {!isCapacitorNative() && !isEmbeddedIframe() && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={() =>
+                      void handlePrimarySignIn(
+                        shouldPreferRedirectAuth() ? 'popup' : 'redirect'
+                      )
+                    }
+                    className="text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 underline disabled:opacity-50"
+                  >
+                    {shouldPreferRedirectAuth()
+                      ? 'Trouble redirecting? Try popup sign-in'
+                      : 'Popup blocked? Use redirect sign-in'}
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1234,7 +1401,9 @@ export default function App() {
             mediaFiles={mediaFiles}
             showStorageMeters={settings.showStorageMeters}
             isSyncing={isSyncing}
-            onAddDrive={accounts.length === 0 ? handlePrimarySignIn : handleAddDrive}
+            onAddDrive={() =>
+              void (accounts.length === 0 ? handlePrimarySignIn() : handleAddDrive())
+            }
             onReconnectDrive={handleReconnectDrive}
             onSyncDrive={handleSyncDrive}
             onUpdateAccount={handleUpdateAccount}

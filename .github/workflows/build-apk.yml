@@ -37,14 +37,34 @@ jobs:
 
       - name: Initialize Capacitor Android project
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/browser
+          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/browser @capacitor/app
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
 
-      - name: Configure Android notch safe-area insets
+      - name: Configure Android deep link callback and notch safe-area insets
         run: |
+          node << 'NODE_EOF'
+          const fs = require('fs');
+          const manifestPath = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(manifestPath, 'utf8');
+          if (!xml.includes('anomahdrive')) {
+            const filter = [
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.VIEW" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '                <category android:name="android.intent.category.BROWSABLE" />',
+              '                <data android:scheme="anomahdrive" android:host="auth" />',
+              '            </intent-filter>',
+            ].join('\n');
+            if (!xml.includes('</activity>')) {
+              throw new Error('Could not find MainActivity closing tag in AndroidManifest.xml');
+            }
+            xml = xml.replace('</activity>', `${filter}\n        </activity>`);
+            fs.writeFileSync(manifestPath, xml, 'utf8');
+          }
+          NODE_EOF
           cat << 'EOF' > android/app/src/main/java/com/mahimuhtasim/anomahmultidrive/MainActivity.java
           package com.mahimuhtasim.anomahmultidrive;
 

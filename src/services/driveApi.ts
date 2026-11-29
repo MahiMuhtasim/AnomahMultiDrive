@@ -56,6 +56,19 @@ export async function fetchDriveAccountProfile(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
+    if (
+      res.status === 403 &&
+      /has not been used in project|is disabled|accessNotConfigured/i.test(errText)
+    ) {
+      throw new Error(
+        'Google Drive API is not enabled in your Google Cloud project (gen-lang-client-0454069377). Enable "Google Drive API" in Google Cloud Console → APIs & Services → Library.'
+      );
+    }
+    if (res.status === 403 && /insufficient|scope/i.test(errText)) {
+      throw new Error(
+        'Google Drive access permission was not granted. Please sign in again and allow Google Drive access.'
+      );
+    }
     throw new Error(`Google Drive profile error (${res.status}): ${errText || res.statusText}`);
   }
 
