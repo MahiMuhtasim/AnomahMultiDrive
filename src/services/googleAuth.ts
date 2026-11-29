@@ -81,6 +81,35 @@ export interface GoogleLinkResult {
   email: string;
 }
 
+export const PWA_LIVE_URL = 'https://mahimuhtasim.github.io/AnomahMultiDrive/';
+
+interface CapacitorRuntime {
+  isNativePlatform?: () => boolean;
+  Plugins?: {
+    Browser?: {
+      open: (options: { url: string; toolbarColor?: string }) => Promise<void>;
+    };
+  };
+}
+
+export function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: CapacitorRuntime }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
+
+export async function openInAppAuthBrowser(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: CapacitorRuntime }).Capacitor;
+  const browser = cap?.Plugins?.Browser;
+  if (!browser?.open) return false;
+  await browser.open({
+    url: PWA_LIVE_URL,
+    toolbarColor: '#111315',
+  });
+  return true;
+}
+
 function formatFirebaseAuthError(err: unknown, fallback: string): Error {
   if (err && typeof err === 'object' && 'code' in err) {
     const code = String((err as { code?: unknown }).code || '');

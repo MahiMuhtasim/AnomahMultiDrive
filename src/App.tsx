@@ -27,7 +27,9 @@ import {
   auth,
   getInMemoryAccountToken,
   initAuth,
+  isCapacitorNative,
   linkGoogleDriveAccount,
+  openInAppAuthBrowser,
   removeInMemoryAccountToken,
   signInWithGooglePrimary,
   signOutAll,
@@ -297,6 +299,10 @@ export default function App() {
 
   const handlePrimarySignIn = async () => {
     setAuthError(null);
+    if (isCapacitorNative()) {
+      const opened = await openInAppAuthBrowser();
+      if (opened) return;
+    }
     setIsSyncing(true);
     try {
       const res = await signInWithGooglePrimary();
@@ -311,6 +317,10 @@ export default function App() {
 
   const handleAddDrive = async () => {
     setAuthError(null);
+    if (isCapacitorNative()) {
+      const opened = await openInAppAuthBrowser();
+      if (opened) return;
+    }
     setIsSyncing(true);
     try {
       const res = await linkGoogleDriveAccount();
